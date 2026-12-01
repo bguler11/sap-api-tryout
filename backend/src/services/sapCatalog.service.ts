@@ -117,6 +117,43 @@ export async function searchSapCatalog(query: string): Promise<CatalogApiResult[
     .slice(0, 20);
 }
 
+const SANDBOX_BASE = 'https://sandbox.api.sap.com/s4hanacloud';
+
+/**
+ * OData V4 katalog adından (örn. CE_API_MATERIALSERIALNUMBER_0001,
+ * sap-s4-CE_PLANT_0001-v1) olası servis path'lerini üretir. SAP'nin yaygın
+ * kalıbı: /sap/opu/odata4/sap/api_<x>/srvd_a2x/sap/<x>/<versiyon>
+ */
+export function v4PathCandidates(apiName: string): string[] {
+  const norm = apiName.replace(/^sap-s4-/i, '').replace(/-v\d+$/i, '');
+  const m = norm.match(/^(.*)_(\d{4})$/);
+  if (!m) return [];
+  let base = m[1].toLowerCase();
+  const ver = m[2];
+  if (base.startsWith('ce_')) base = base.slice(3);
+  const core = base.startsWith('api_') ? base.slice(4) : base;
+  const paths = new Set([
+    `api_${core}/srvd_a2x/sap/${core}/${ver}`,
+    `${base}/srvd_a2x/sap/${core}/${ver}`,
+    `${base}/srvd_a2x/sap/${base}/${ver}`,
+  ]);
+  return [...paths].map(p => `/sap/opu/odata4/sap/${p}`);
+}
+
+async function resolveV4ServicePath(apiName: string): Promise<string | null> {
+  for (const path of v4PathCandidates(apiName)) {
+    try {
+      const res = await fetchWithTimeout(`${SANDBOX_BASE}${path}/$metadata`, {
+        headers: { APIKey: getApiKey(), Accept: 'application/xml' },
+      });
+      if (res.ok) return path;
+    } catch {
+      // timeout/ağ hatası → sıradaki aday
+    }
+  }
+  return null;
+}
+
 export async function getApiDetail(apiName: string): Promise<CatalogApiDetail> {
   if (detailCache.has(apiName)) {
     return detailCache.get(apiName)!;
@@ -149,14 +186,20 @@ export async function getApiDetail(apiName: string): Promise<CatalogApiDetail> {
   const name: string = d.Name || apiName;
   const subType: string = (d.SubType || 'ODATA').toUpperCase();
 
-  // Sandbox URL kalıbı yalnızca OData v2 için deterministik. v4 / SOAP'ta gerçek
-  // path kalıptan çıkarılamaz → sandboxUrl boş kalır ve akış "Spec Yükle" yoluna
-  // düşer (metadata.service bu durumda anlaşılır bir hata fırlatır).
+  // Sandbox URL kalıbı yalnızca OData v2 için deterministik. v4'te katalog path
+  // vermiyor; isimden olası path'leri türetip sandbox'ta deniyoruz (≈%43 tutuyor).
+  // Bulunamazsa sandboxUrl boş kalır ve akış "Spec Yükle" yoluna düşer.
   let sandboxUrl = '';
   let serviceUrl = '';
   if (subType === 'ODATA') {
     serviceUrl = `/sap/opu/odata/sap/${name}`;
     sandboxUrl = `https://sandbox.api.sap.com/s4hanacloud${serviceUrl}`;
+  } else if (subType === 'ODATAV4') {
+    const resolved = await resolveV4ServicePath(name);
+    if (resolved) {
+      serviceUrl = resolved;
+      sandboxUrl = `${SANDBOX_BASE}${resolved}`;
+    }
   } else if (subType === 'SOAP') {
     serviceUrl = `/sap/bc/srt/scs_ext/sap/${name.toLowerCase()}`;
   }
@@ -170,7 +213,8 @@ export async function getApiDetail(apiName: string): Promise<CatalogApiDetail> {
     communicationScenario: getCommScenario(name),
   };
 
-  detailCache.set(apiName, detail);
+  // Çözülemeyen V4 path'i (ör. sandbox geçici hata/kota) önbelleğe alınmaz, sonra tekrar denenir.
+  if (!(subType === 'ODATAV4' && !serviceUrl)) detailCache.set(apiName, detail);
   return detail;
 }
 

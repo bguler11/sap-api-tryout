@@ -43,10 +43,17 @@ router.post('/', async (req: Request, res: Response) => {
   const baseUrl = env.base_url.replace(/\/$/, '');
 
   let resolvedPath = path;
+  let serviceRootPath: string | null = null;
   if (apiId && !path.startsWith('/sap/')) {
     const api = getEnvironmentApiById(Number(apiId));
+    if (api && !api.service_url) {
+      return res.status(400).json({
+        error: 'Bu API\'nin servis adresi henüz bilinmiyor. Önce "Spec Yükle" ile spec\'i yükleyin.',
+      });
+    }
     if (api?.service_url) {
       const serviceUrl = api.service_url.replace(/\/$/, '');
+      serviceRootPath = serviceUrl;
       resolvedPath = `${serviceUrl}${path.startsWith('/') ? '' : '/'}${path}`;
     }
   }
@@ -89,7 +96,9 @@ router.post('/', async (req: Request, res: Response) => {
 
   if (isMutating && !isSOAP) {
     try {
-      const serviceRoot = resolvedPath.split('/').slice(0, 6).join('/') + '/$metadata';
+      // V4 path'leri (/sap/opu/odata4/sap/<binding>/srvd_a2x/sap/<srvd>/0001) V2'den
+      // daha derin; servis kökü biliniyorsa onu kullan.
+      const serviceRoot = (serviceRootPath || resolvedPath.split('/').slice(0, 6).join('/')) + '/$metadata';
       const { token, cookies } = await fetchCsrfToken(baseUrl, serviceRoot, credentials);
       console.log('[CSRF] token fetch path:', serviceRoot, '| token:', token, '| cookies:', cookies?.substring(0, 80));
       if (token) requestHeaders['x-csrf-token'] = token;
@@ -108,7 +117,6 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     console.log('[PROXY] →', method.toUpperCase(), url);
-    console.log('[PROXY] headers:', JSON.stringify(requestHeaders));
     const response = await fetch(url, fetchOptions);
     const duration = Date.now() - startTime;
     console.log('[PROXY] ←', response.status, response.statusText);

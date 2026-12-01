@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import type { Endpoint, Environment, ProxyResponse, OpenApiParameter, Variant, VariantList } from '../../types';
 import { proxyApi, variantsApi } from '../../services/api';
 import { confirmDialog } from '../ConfirmDialog/ConfirmDialog';
+import { diagnoseResponse, ResponseDiagnosisDialog } from '../ResponseDiagnosis/ResponseDiagnosis';
 
 interface Props {
   endpoint: Endpoint | null;
@@ -35,6 +36,8 @@ export default function TryOutPanel({ endpoint, environment, apiId, userId, onTo
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'params' | 'body' | 'response'>('params');
   const [showHeaders, setShowHeaders] = useState(false);
+  const [showDiagnosis, setShowDiagnosis] = useState(false);
+  const diagnosis = response ? diagnoseResponse(response) : null;
 
   const [variants, setVariants] = useState<VariantList>({ user: [], global: [] });
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -327,6 +330,7 @@ export default function TryOutPanel({ endpoint, environment, apiId, userId, onTo
       });
       setResponse(result);
       setActiveTab('response');
+      setShowDiagnosis(!!diagnoseResponse(result));
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -617,6 +621,15 @@ export default function TryOutPanel({ endpoint, environment, apiId, userId, onTo
                   <div className="text-xs text-ink-400 font-mono truncate flex-1" title={response.url}>{response.url}</div>
                 </div>
 
+                {diagnosis && (
+                  <div className="flex items-center justify-between gap-3 bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm px-3 py-2 rounded-lg">
+                    <span>⚠️ {diagnosis.title}</span>
+                    <button onClick={() => setShowDiagnosis(true)} className="text-xs font-semibold underline hover:no-underline flex-shrink-0">
+                      Ne eksik?
+                    </button>
+                  </div>
+                )}
+
                 <div>
                   <button onClick={() => setShowHeaders(!showHeaders)} className="text-xs text-gray-500 hover:text-gray-700 flex items-center gap-1 mb-2">
                     <span>{showHeaders ? '▼' : '▶'}</span> Response Headers
@@ -659,6 +672,10 @@ export default function TryOutPanel({ endpoint, environment, apiId, userId, onTo
           </div>
         )}
       </div>
+
+      {showDiagnosis && diagnosis && (
+        <ResponseDiagnosisDialog diagnosis={diagnosis} onClose={() => setShowDiagnosis(false)} />
+      )}
 
       {showSaveModal && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">

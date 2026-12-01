@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Environment } from '../../types';
 import { environmentsApi } from '../../services/api';
+import { isS4UiHost, toS4ApiBaseUrl } from '../../utils/sapUrl';
 
 interface Props {
   environment?: Environment | null;
@@ -30,6 +31,8 @@ export default function EnvironmentModal({ environment, onClose, onSaved }: Prop
       });
     }
   }, [environment]);
+
+  const suggestedApiUrl = isS4UiHost(form.base_url) ? toS4ApiBaseUrl(form.base_url) : null;
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }));
@@ -93,11 +96,29 @@ export default function EnvironmentModal({ environment, onClose, onSaved }: Prop
               name="base_url"
               value={form.base_url}
               onChange={handleChange}
-              placeholder="https://my-tenant.s4hana.cloud.sap"
+              placeholder="https://my123456-api.s4hana.cloud.sap"
               required
               className="input-field"
             />
-            <p className="text-xs text-gray-500 mt-1">SAP S/4HANA Cloud tenant URL'si</p>
+            <p className="text-xs text-gray-500 mt-1">
+              Tenant'ın <strong>API adresi</strong>: host'ta <code className="bg-gray-100 px-1 rounded">-api</code> olmalı
+              (örn. <code className="bg-gray-100 px-1 rounded">my123456<strong>-api</strong>.s4hana.cloud.sap</code>).
+              Tarayıcıda Fiori'yi açtığın adres <em>değil</em>.
+            </p>
+            {suggestedApiUrl && (
+              <div className="mt-2 bg-yellow-50 border border-yellow-200 text-yellow-800 text-xs px-3 py-2 rounded">
+                <p>
+                  ⚠️ Bu Fiori (UI) adresi. API istekleri bu adreste SAP giriş sayfasına yönlenir ve veri dönmez.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setForm(prev => ({ ...prev, base_url: suggestedApiUrl }))}
+                  className="mt-1.5 font-semibold text-yellow-900 underline hover:no-underline"
+                >
+                  {suggestedApiUrl} olarak düzelt
+                </button>
+              </div>
+            )}
           </div>
 
           <div>

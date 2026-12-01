@@ -19,9 +19,11 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const app = express();
 const PORT = process.env.PORT || 3001;
 
+// ALLOWED_ORIGIN: comma-separated list, e.g.
+// https://ndbstr.nttdata-solutions.com:1079,http://10.132.12.39:1079
 const allowedOrigins = [
   'http://localhost:5173',
-  process.env.ALLOWED_ORIGIN,
+  ...(process.env.ALLOWED_ORIGIN || '').split(',').map(o => o.trim()),
 ].filter(Boolean) as string[];
 
 app.use(cors({

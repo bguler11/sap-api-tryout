@@ -510,6 +510,10 @@ export function updateEnvironmentApiSpec(id: number, specJson: string): void {
   );
 }
 
+export function updateEnvironmentApiServiceUrl(id: number, serviceUrl: string): void {
+  run('UPDATE environment_apis SET service_url = ? WHERE id = ?', [serviceUrl, id]);
+}
+
 export function updateEnvironmentApiArrangement(id: number, status: 'ok' | 'failed' | 'pending'): void {
   run('UPDATE environment_apis SET arrangement_status = ? WHERE id = ?', [status, id]);
 }

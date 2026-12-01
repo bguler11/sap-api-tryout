@@ -271,6 +271,13 @@ export async function fetchAndParseMetadata(serviceName: string, cachedSpec?: st
   }
 
   if (!detail.sandboxUrl) {
+    if (detail.subType === 'ODATAV4') {
+      const err: any = new Error(
+        `"${serviceName}" bir OData V4 API; servis adresi katalogdan otomatik çıkarılamadı — "Spec Yükle" ile spec'i yükleyin`
+      );
+      err.code = 'V4_PATH_UNRESOLVED';
+      throw err;
+    }
     throw new Error(`"${serviceName}" için sandbox URL bulunamadı — servis SAP Catalog'da kayıtlı olmayabilir`);
   }
 

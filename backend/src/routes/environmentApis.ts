@@ -7,6 +7,7 @@ import {
   createEnvironmentApi,
   updateEnvironmentApiSpec,
   updateEnvironmentApiArrangement,
+  updateEnvironmentApiServiceUrl,
   deleteEnvironmentApi,
   getEnvironmentByIdUnsafe,
   upsertCommScenarioBulk,
@@ -58,6 +59,36 @@ router.post('/', async (req: AuthRequest, res: Response) => {
     const msg: string = e.message || '';
     if (msg.includes('abort') || msg.includes('timeout')) {
       return res.status(400).json({ error: `SAP Catalog'a bağlanılamadı (timeout). İnternet bağlantısını kontrol edin.` });
+    }
+
+    if (e.code === 'V4_PATH_UNRESOLVED') {
+      // API katalogda var ama V4 servis path'i isimden çıkarılamadı. API'yi
+      // spec'siz ekle; kullanıcı "Spec Yükle" ile spec'i yükleyince gerçek path
+      // spec'in servers alanından alınır.
+      console.log(`[ADD API] "${serviceName}" V4 path çözülemedi, spec yüklenmesi bekleniyor.`);
+      try {
+        const api = createEnvironmentApi({
+          environment_id: Number(environmentId),
+          name,
+          description: description || '',
+          service_name: serviceName,
+          service_url: '',
+          protocol: 'OData',
+          arrangement_status: 'pending',
+        });
+        updateEnvironmentApiSpec(api.id, JSON.stringify({
+          openapi: '3.0.0',
+          info: { title: name, version: '1.0.0', description: 'OData V4 — spec bekleniyor' },
+          paths: {},
+          'x-spec-uploaded': false,
+        }));
+        return res.status(201).json({
+          api: getEnvironmentApiById(api.id),
+          arrangementMessage: `"${serviceName}" bir OData V4 API ve servis adresi otomatik bulunamadı. Kullanabilmek için "Spec Yükle" ile spec'i yükleyin.`,
+        });
+      } catch (err: any) {
+        return res.status(409).json({ error: err.message });
+      }
     }
 
     const isProbablySOAP = serviceName.toUpperCase().endsWith('_IN') || 
@@ -197,6 +228,22 @@ router.post('/:id/spec', async (req: AuthRequest, res: Response) => {
     return res.status(400).json({ error: 'Geçerli bir OpenAPI JSON objesi gönderin' });
   }
 
+  // Servis adresi bilinmiyorsa (V4 path'i katalogdan çözülemeyen API'ler)
+  // spec'in servers alanındaki URL'den al: .../sap/opu/odata4/sap/<binding>/srvd_a2x/...
+  let resolvedServiceUrl: string | null = null;
+  if (!api.service_url) {
+    const servers: any[] = Array.isArray(spec.servers) ? spec.servers : [];
+    for (const s of servers) {
+      const m = String(s?.url || '').match(/\/sap\/opu\/odata4?\/[^?#\s]+/);
+      if (m) { resolvedServiceUrl = m[0].replace(/\/+$/, ''); break; }
+    }
+    if (!resolvedServiceUrl) {
+      return res.status(400).json({
+        error: 'Spec\'te servis adresi bulunamadı ("servers" alanında /sap/opu/odata4/... içeren bir URL olmalı). SAP Business Accelerator Hub\'dan indirilen orijinal JSON\'u yükleyin.',
+      });
+    }
+  }
+
   let commScenario: string | null = spec['x-sap-comm-scenario'] || null;
 
   if (!commScenario) {
@@ -267,6 +314,7 @@ router.post('/:id/spec', async (req: AuthRequest, res: Response) => {
 
   try {
     updateEnvironmentApiSpec(api.id, JSON.stringify(spec));
+    if (resolvedServiceUrl) updateEnvironmentApiServiceUrl(api.id, resolvedServiceUrl);
   } catch (e: any) {
     return res.status(500).json({ error: `Spec kaydedilemedi: ${e.message}` });
   }
